@@ -11,7 +11,6 @@ The new default router needs Chrome 102+ (2022), Safari 26.2+ (2025-12), or Fire
 ## Changes specific to the new router
 
 - calling `go()` right after a navigation was blocked by `canLeaveState` is no longer ignored
-- a querystring parameter with no value (`?foo`) is now an empty string instead of `null`
 - `evaluateCurrentRoute` now replaces an empty URL with the default route instead of adding a history entry, so the Back button doesn't land on an empty URL that sends the user forward again
 - Fix: with the default router, the browser history is left alone when `canLeaveState` returns `false`.  It used to overwrite a history entry, which made the Back button skip a page or do nothing
 - Fix: with the default router, a blocked navigation no longer emits `stateChangeStart` and `stateChangeEnd` for the state that the user never left

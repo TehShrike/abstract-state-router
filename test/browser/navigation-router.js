@@ -216,10 +216,10 @@ test(`a link click and a change to location.hash are pushes`, async() => {
 test(`parameters come from the path and the querystring`, async() => {
 	const { go, takeCalls, close } = await openPageWithRouter()
 
-	await go(`/thing/caf%C3%A9?name=a+b&symbol=%26&tag=x&tag=y&id=ignored&empty=`)
+	await go(`/thing/caf%C3%A9?name=a+b&symbol=%26&tag=x&tag=y&id=ignored&empty=&no%20value&mixed&mixed=1`)
 
 	assert.deepStrictEqual(await takeCalls(), [
-		call(`/thing/:id`, `push`, { id: `café`, name: `a b`, symbol: `&`, tag: [ `x`, `y` ], empty: `` }),
+		call(`/thing/:id`, `push`, { id: `café`, name: `a b`, symbol: `&`, tag: [ `x`, `y` ], empty: ``, 'no value': null, mixed: [ null, `1` ] }),
 	])
 	await close()
 })

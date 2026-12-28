@@ -232,6 +232,34 @@ test(`empty string is a valid default parameter`, async t => {
 	})
 })
 
+test(`null is a valid default parameter`, async t => {
+	const state = getTestState(t)
+	const stateRouter = state.stateRouter
+
+	stateRouter.addState({
+		name: `state`,
+		route: `/state`,
+		template: {},
+		defaultParameters: {
+			someParam: null,
+		},
+		querystringParameters: [ `someParam` ],
+		activate(context) {
+			assert.strictEqual(context.parameters.someParam, null)
+			assert.strictEqual(state.location.get(), `/state?someParam`)
+		},
+	})
+
+	await new Promise(resolve => {
+		stateRouter.once('stateChangeEnd', () => {
+			resolve()
+		})
+		stateRouter.go(`state`)
+	})
+
+	assert.deepStrictEqual(stateRouter.getActiveState().parameters, { someParam: null })
+})
+
 test(`function is a valid default parameter which returns the default value`, async t => {
 	const state = getTestState(t)
 	const stateRouter = state.stateRouter
