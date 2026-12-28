@@ -1,4 +1,4 @@
-test-browser/build.js
+test/browser/build
 node_modules
 bundle.js
 bundle.js.map
