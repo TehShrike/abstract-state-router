@@ -280,9 +280,7 @@ export default function StateProvider(makeRenderer, rootElement, stateRouterOpti
 		function ifNotCancelled(fn) {
 			return (...args) => {
 				if (transition.cancelled) {
-					const err = new Error(`The transition to ${newStateName} was cancelled`)
-					err.wasCancelledBySomeoneElse = true
-					throw err
+					throw new Error(`The transition to ${newStateName} was cancelled`)
 				} else {
 					return fn(...args)
 				}
@@ -355,12 +353,15 @@ export default function StateProvider(makeRenderer, rootElement, stateRouterOpti
 				handleError(`stateError`, e)
 			}
 		} catch (err) {
-			if (transition.cancelled && err.wasCancelledBySomeoneElse) {
-				// Silently handle cancellations by others
-			} else if (err.redirectTo) {
+			if (transition.cancelled) {
+				// The user has moved on, so nothing that this transition throws matters
+			} else if (err && err.redirectTo) {
 				stateProviderEmitter.emit(`stateChangeCancelled`, err)
 				await stateProviderEmitter.go(err.redirectTo.name, err.redirectTo.params, { replace: true })
 			} else {
+				transition.cancellable = false
+				const { name, parameters } = lastCompletelyLoadedState.get()
+				lastStateStartedActivating.set(name, parameters)
 				handleError(`stateChangeError`, err)
 			}
 		}
