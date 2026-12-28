@@ -17,12 +17,15 @@ async function openPageWithRouter(options) {
 		window.router = router
 		window.calls = []
 		window.cancelNavigations = false
+		// Called with the navigation details right after a route callback cancels a navigation
+		window.afterCancel = () => {}
 
 		const addRoute = route => router.add(route, (parameters, navigation) => {
 			window.calls.push({ route, parameters, navigationType: navigation && navigation.navigationType })
 			window.lastNavigation = navigation
 			if (window.cancelNavigations) {
 				navigation.cancel()
+				window.afterCancel(navigation)
 			}
 		})
 
@@ -385,6 +388,62 @@ for (const inFrame of [ false, true ]) {
 		await retry()
 
 		assert.deepStrictEqual(await takeCalls(), [ call(`/b`, `traverse`), call(`/b`, `traverse`) ])
+		assert.deepStrictEqual(await history(), { hashes: [ ``, `#/a`, `#/b`, `#/c` ], index: 2 })
+		assertNoPageErrors()
+		await close()
+	})
+
+	// A canLeaveState function that saves and then calls retry() can get there at any of these times.
+	// The browser drops a traversal that starts in the same task as the one that was cancelled,
+	// and in an iframe the router is still moving the user back for a few milliseconds.
+	for (const when of [ `in a microtask`, `in a new task`, `after 1 ms` ]) {
+		test(`retry works ${ when } after a Back press was cancelled ${ where }`, async() => {
+			const { page, pressBack, takeCalls, history, assertNoPageErrors, close } = await openPageOnC({ inFrame })
+
+			await page.evaluate(when => {
+				const schedule = {
+					'in a microtask': fn => queueMicrotask(fn),
+					'in a new task': fn => setTimeout(fn, 0),
+					'after 1 ms': fn => setTimeout(fn, 1),
+				}[when]
+
+				window.afterCancel = navigation => {
+					window.cancelNavigations = false
+					schedule(() => navigation.retry())
+				}
+				window.cancelNavigations = true
+			}, when)
+
+			await pressBack()
+
+			assert.deepStrictEqual(await takeCalls(), [ call(`/b`, `traverse`), call(`/b`, `traverse`) ])
+			assert.deepStrictEqual(await history(), { hashes: [ ``, `#/a`, `#/b`, `#/c` ], index: 2 })
+			assertNoPageErrors()
+			await close()
+		})
+	}
+
+	test(`retry works after two Back presses in a row were cancelled ${ where }`, async() => {
+		const { page, pressBack, settle, takeCalls, history, assertNoPageErrors, close } = await openPageOnC({ inFrame })
+
+		// The first Back press is retried right as the second one is cancelled
+		await page.evaluate(() => {
+			const cancelled = []
+			window.afterCancel = navigation => {
+				cancelled.push(navigation)
+				if (cancelled.length === 2) {
+					window.cancelNavigations = false
+					queueMicrotask(() => cancelled[0].retry())
+				}
+			}
+			window.cancelNavigations = true
+		})
+
+		await pressBack()
+		await pressBack()
+		await settle()
+
+		assert.deepStrictEqual(await takeCalls(), [ call(`/b`, `traverse`), call(`/b`, `traverse`), call(`/b`, `traverse`) ])
 		assert.deepStrictEqual(await history(), { hashes: [ ``, `#/a`, `#/b`, `#/c` ], index: 2 })
 		assertNoPageErrors()
 		await close()

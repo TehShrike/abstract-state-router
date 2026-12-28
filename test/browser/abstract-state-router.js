@@ -19,6 +19,8 @@ async function openPageWithStateRouter(options) {
 		window.stateRouter = stateRouter
 		window.events = []
 		window.allowLeaving = false
+		// Called with the destination when canLeaveState returns false
+		window.whenBlocked = () => {}
 
 		// Every state's route is its name
 		const link = stateName => `<a id="link-to-${ stateName }" href="#/${ stateName }">${ stateName }</a>`
@@ -34,6 +36,9 @@ async function openPageWithStateRouter(options) {
 			canLeaveState(domApi, destination) {
 				window.events.push(`canLeaveState ${ destination.name } ${ destination.navigationType }`)
 				window.blockedDestination = destination
+				if (!window.allowLeaving) {
+					window.whenBlocked(destination)
+				}
 				return window.allowLeaving
 			},
 		})
@@ -253,6 +258,41 @@ for (const inFrame of [ false, true ]) {
 		assertNoPageErrors()
 		await close()
 	})
+
+	// When the save that canLeaveState waits for takes no time, retry() is called while the browser
+	// is still busy with the Back press that was blocked
+	for (const when of [ `as soon as a promise resolves`, `in a new task` ]) {
+		test(`retry() ${ when } continues a blocked Back press ${ where }`, async() => {
+			const testPage = await openPageOnGuardedState({ inFrame })
+			const { page, pressBack, history, takeEvents, heading, assertNoPageErrors, close } = testPage
+
+			await page.evaluate(when => {
+				const schedule = {
+					'as soon as a promise resolves': fn => Promise.resolve().then(fn),
+					'in a new task': fn => setTimeout(fn, 0),
+				}[when]
+
+				window.whenBlocked = destination => schedule(() => {
+					window.allowLeaving = true
+					destination.retry()
+				})
+			}, when)
+
+			await pressBack()
+
+			assert.deepStrictEqual(await history(), { hashes: [ `#/list`, `#/other`, `#/guarded` ], index: 1 })
+			assert.deepStrictEqual(await takeEvents(), [
+				`canLeaveState other traverse`,
+				`stateChangePrevented other`,
+				`canLeaveState other traverse`,
+				`stateChangeStart other at #/other`,
+				`stateChangeEnd other at #/other`,
+			])
+			assert.strictEqual(await heading(), `other`)
+			assertNoPageErrors()
+			await close()
+		})
+	}
 }
 
 test(`retry() continues a blocked link click as a new history entry`, async() => {

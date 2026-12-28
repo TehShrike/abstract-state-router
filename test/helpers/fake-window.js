@@ -17,6 +17,8 @@ export default function makeFakeWindow(initialUrl = `http://localhost/`) {
 	let entries = [ makeEntry(initialUrl) ]
 	let currentIndex = 0
 	let ongoingNavigation = null
+	// The key of the entry that a traversal went for, until the task that it happened in is over
+	let traversalKeyInThisTask = null
 
 	const emit = (type, event = {}) => [ ...listeners[type] ].forEach(listener => listener(event))
 
@@ -89,6 +91,16 @@ export default function makeFakeWindow(initialUrl = `http://localhost/`) {
 
 	// Real traversals are asynchronous too
 	function traverseTo(key, { cancelable = true } = {}) {
+		if (key === entries[currentIndex].key) {
+			// Browsers decide this when traverseTo is called, even if another traversal is about to move away
+			return promisesFor(Promise.resolve())
+		}
+
+		if (key === traversalKeyInThisTask) {
+			// Chrome does this even if the page cancelled that traversal
+			return promisesFor(Promise.reject(new Error(`Invalid key`)))
+		}
+
 		return promisesFor(new Promise((resolve, reject) => {
 			setTimeout(() => {
 				const index = entries.findIndex(entry => entry.key === key)
@@ -98,6 +110,14 @@ export default function makeFakeWindow(initialUrl = `http://localhost/`) {
 				} else if (index === currentIndex) {
 					resolve()
 				} else {
+					traversalKeyInThisTask = key
+					// This timer starts before the page can start one in response to the traversal
+					setTimeout(() => {
+						if (traversalKeyInThisTask === key) {
+							traversalKeyInThisTask = null
+						}
+					})
+
 					const committed = runNavigation({
 						navigationType: `traverse`,
 						url: entries[index].url,

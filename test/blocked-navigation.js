@@ -36,6 +36,8 @@ async function startOnGuardedState() {
 		calls: [],
 		prevented: [],
 		stateChanges: [],
+		// Called with the destination when canLeaveState returns false
+		whenBlocked() {},
 	}
 
 	stateRouter.addState({ name: `a`, route: `/a`, template: {} })
@@ -49,6 +51,9 @@ async function startOnGuardedState() {
 		template: {},
 		canLeaveState(domApi, destination) {
 			guard.calls.push(destination)
+			if (!guard.allow) {
+				guard.whenBlocked(destination)
+			}
 			return guard.allow
 		},
 	})
@@ -163,6 +168,32 @@ for (const cancelable of [ true, false ]) {
 		assert.strictEqual(guard.calls.length, 2, `canLeaveState runs again for the retry`)
 		assert.strictEqual(guard.calls[1].navigationType, `traverse`)
 	})
+
+	// A canLeaveState function that saves and then calls retry() can get there at either of these times
+	const retryTimes = {
+		'in a microtask': fn => queueMicrotask(fn),
+		'in a new task': fn => setTimeout(fn),
+	}
+
+	for (const [ when, schedule ] of Object.entries(retryTimes)) {
+		test(`retry() works ${ when } after a blocked Back press ${ description }`, async() => {
+			const { stateRouter, window, guard } = await startOnGuardedState()
+
+			guard.whenBlocked = destination => schedule(() => {
+				guard.allow = true
+				destination.retry()
+			})
+
+			await window.userTraversal(-1, { cancelable })
+			await tick()
+
+			assert.deepStrictEqual(urls(window), [ undefined, `/a`, `/previous`, `/guarded` ])
+			assert.strictEqual(currentIndex(window), 2)
+			assert.strictEqual(stateRouter.getActiveState().name, `previous`)
+			assert.strictEqual(guard.calls.length, 2, `canLeaveState runs again for the retry`)
+			assert.strictEqual(guard.calls[1].navigationType, `traverse`)
+		})
+	}
 }
 
 test(`retry() repeats a blocked go() as a push`, async() => {
