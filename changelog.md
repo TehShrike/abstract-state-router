@@ -22,6 +22,8 @@ The new default router needs Chrome 102+ (2022), Safari 26.2+ (2025-12), or Fire
 - Routers may pass a second argument to their route callbacks, `{ navigationType, committed, cancel, retry }`, see "Using a different router" in the readme.  Routers that don't pass it work as they did before
 - `hash-brown-router` is no longer a dependency
 - Fix: the type of the `stateChangePrevented` callback now matches what is actually emitted
+- Fix: after a failed transition, `canLeaveState` and `makePath` now continue to use the active state instead of the failed destination state
+- Fix: a cancelled transition that later rejects or redirects is now ignored instead of emitting `stateChangeError` or redirecting
 
 # [8.0.8](https://github.com/TehShrike/abstract-state-router/releases/tag/v8.0.8)
 
