@@ -2,6 +2,16 @@ declare module 'abstract-state-router' {
 	export type DefaultParams = {
 		[key: string]: string | null | (() => string | null)
 	}
+	export type NavigationType = 'push' | 'replace' | 'traverse'
+
+	export type StateNameAndParameters = { name: string; parameters: object }
+
+	export type CanLeaveStateDestination = StateNameAndParameters & {
+		// undefined: backwards compatibility with old router implementations
+		navigationType: NavigationType | undefined
+		retry(): void
+	}
+
 	export type State<TEMPLATE, DOM_API> = {
 		template: TEMPLATE
 		name: string
@@ -12,7 +22,7 @@ declare module 'abstract-state-router' {
 		activate?: (context: any) => void
 		querystringParameters?: string[] | undefined
 		defaultParameters?: DefaultParams | undefined
-		canLeaveState?: undefined | ((domApi: DOM_API, destination: { name: string; parameters: object }) => boolean)
+		canLeaveState?: undefined | ((domApi: DOM_API, destination: CanLeaveStateDestination) => boolean)
 	}
 
 	export type ErrorEvent = 'stateChangeCancelled' | 'stateChangeError' | 'stateError'
@@ -37,7 +47,10 @@ declare module 'abstract-state-router' {
 		content: unknown
 		parameters: object
 	}) => void
-	export type StateChangePreventedCallback = (stateName: string) => void
+	export type StateChangePreventedCallback = (
+		state_that_prevented_the_change: StateNameAndParameters,
+		destination: StateNameAndParameters,
+	) => void
 
 	export type AbstractStateRouter<TEMPLATE, DOM_API> = {
 		addState(options: State<TEMPLATE, DOM_API>): void

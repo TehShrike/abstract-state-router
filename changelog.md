@@ -1,3 +1,30 @@
+# [9.0.0](https://github.com/TehShrike/abstract-state-router/releases/tag/v9.0.0)
+
+If you are using the default browser router instead of passing in a custom `router`, this change is potentially breaking.  In order to fix some [bugs having to do with `canLeaveState` causing incorrect browser histories](https://github.com/TehShrike/abstract-state-router/issues/176), the default router is now based on the [Navigation API](https://developer.mozilla.org/en-US/docs/Web/API/Navigation_API) instead of [hash-brown-router](https://github.com/TehShrike/hash-brown-router) which listened for [`hashchange`](https://developer.mozilla.org/en-US/docs/Web/API/Window/hashchange_event) events.
+
+If you are passing in your own router instance, nothing should change.
+
+If you are using the default router, the changes will hopefully all be bug fixes.
+
+The new default router needs Chrome 102+ (2022), Safari 26.2+ (2025-12), or Firefox 147+ (2026-01).  To support older browsers, install `hash-brown-router` yourself and pass an instance in as the `router` option.
+
+## Changes specific to the new router
+
+- calling `go()` right after a navigation was blocked by `canLeaveState` is no longer ignored
+- `evaluateCurrentRoute` now replaces an empty URL with the default route instead of adding a history entry, so the Back button doesn't land on an empty URL that sends the user forward again
+- Fix: with the default router, the browser history is left alone when `canLeaveState` returns `false`.  It used to overwrite a history entry, which made the Back button skip a page or do nothing
+- Fix: with the default router, a blocked navigation no longer emits `stateChangeStart` and `stateChangeEnd` for the state that the user never left
+
+## Other changes
+
+- The second argument to `canLeaveState` functions has two new properties, `navigationType` and `retry`.  `retry()` attempts the blocked navigation again
+	- Using the new router, the navigation takes place the same way that the user made it
+- Routers may pass a second argument to their route callbacks, `{ navigationType, committed, cancel, retry }`, see "Using a different router" in the readme.  Routers that don't pass it work as they did before
+- `hash-brown-router` is no longer a dependency
+- Fix: the type of the `stateChangePrevented` callback now matches what is actually emitted
+- Fix: after a failed transition, `canLeaveState` and `makePath` now continue to use the active state instead of the failed destination state
+- Fix: a cancelled transition that later rejects or redirects is now ignored instead of emitting `stateChangeError` or redirecting
+
 # [8.0.8](https://github.com/TehShrike/abstract-state-router/releases/tag/v8.0.8)
 
 - Fix: the types for a state's `canLeaveState` now correctly include the destination state details [#175](https://github.com/TehShrike/abstract-state-router/pull/175)

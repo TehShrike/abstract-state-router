@@ -21,7 +21,6 @@ export default {
 	external: [
 		`combine-arrays`,
 		`eventemitter3`,
-		`hash-brown-router`,
 		`iso-next-tick`,
 		`page-path-builder`,
 		`path-to-regexp-with-reversible-keys`,

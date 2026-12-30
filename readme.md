@@ -68,7 +68,7 @@ The `rootElement` is the element where the first-generation states will be creat
 Possible properties of the `options` object are:
 
 - `pathPrefix` defaults to `'#'`.  If you're using HTML5 routing/pushState, you'll most likely want to set this to an empty string.
-- `router` defaults to an instance of a [hash brown router@3.x](https://github.com/TehShrike/hash-brown-router/).  The abstract-state-router unit tests use the [hash brown router stub](https://github.com/TehShrike/hash-brown-router/#testability).  To use pushState, pass in a hash brown router created with [sausage-router](https://github.com/TehShrike/sausage-router).
+- `router` defaults to a hash router built on the browser's [Navigation API](https://developer.mozilla.org/en-US/docs/Web/API/Navigation_API), which is in Chrome 102+, Safari 26.2+, and Firefox 147+.  To support older browsers, or to use pushState, install [hash-brown-router@3.x](https://github.com/TehShrike/hash-brown-router/) and pass in an instance of it.  See [Using a different router](#using-a-different-router).
 - `throwOnError` defaults to true, because you get way better stack traces in Chrome when you throw than if you `console.log(err)` or emit `'error'` events.  The unit tests disable this.
 
 ## stateRouter.addState({name, route, defaultChild, data, template, resolve, activate, querystringParameters, defaultParameters, canLeaveState})
@@ -95,7 +95,27 @@ If the viewer navigates to a state that has a default child, the router will red
 
 `defaultParameters` is an object whose properties should correspond to parameters defined in the `querystringParameters` option or the route parameters.  Whatever values you supply here will be used as the defaults in case the url does not contain any value for that parameter. If you pass a function for a default parameter, the return of that function will be used as the default value.
 
-`canLeaveState` is an optional function that takes two arguments: the state's domApi, and an object with the `name` and `parameters` of the state that the user is attempting to navigate to.  It returns a boolean.  If `canLeaveState` returns `false`, navigation from the current state will be prevented. If the function returns `true` the state change will continue.
+`canLeaveState` is an optional function that takes two arguments: the state's domApi, and an object that describes the navigation that the user is attempting.  It returns a boolean.  If `canLeaveState` returns `false`, navigation from the current state will be prevented. If the function returns `true` the state change will continue.
+
+### canLeaveState(domApi, destination)
+
+When navigation is prevented, the URL and the browser history stay as they were.
+
+The second argument has these properties:
+
+- `name` and `parameters` of the state that the user is attempting to navigate to
+- `navigationType` is `'push'` for a navigation that adds a history entry (a link click, or `go()`), `'replace'` for one that replaces the current entry, and `'traverse'` for one that moves through the history (the Back and Forward buttons).  It is `undefined` if you [use a router](#using-a-different-router) that does not report it.
+- `retry()` attempts the navigation again in the same way that the user made it, so a blocked Back press is retried as a Back press.  `canLeaveState` is called again, so make sure it will return `true` this time.
+
+```js
+canLeaveState(domApi, destination) {
+	if (domApi.hasUnsavedChanges()) {
+		domApi.save().then(() => destination.retry())
+		return false
+	}
+	return true
+}
+```
 
 ### resolve(data, parameters)
 
@@ -307,6 +327,11 @@ To run the unit tests:
 - run `npm install`
 - run `npm test`
 
+The default router and the browser history behavior are tested in Chromium with [Playwright](https://playwright.dev/).  These tests are not part of `npm test`, they only need to run when `lib/navigation-router.js` or the `canLeaveState` handling changes.
+
+- run `npx playwright install chromium` once
+- run `npm run test:browser`
+
 # State change flow
 
 - emit stateChangeStart
@@ -324,9 +349,30 @@ To run the unit tests:
 - destroy: states that are no longer active at all.  The contexts are destroyed, and the DOM elements are destroyed.
 - create: states that weren't active at all before.  The DOM elements are rendered, and resolve/activate are called.
 
+# Using a different browser router
+
+Now that the [Navigation API](https://developer.mozilla.org/en-US/docs/Web/API/Navigation_API) has landed, this API could theoretically be deprecated in the future and replaced by an option to enable hash-based routing or full route ownership.
+
+The `router` option takes any object with this API:
+
+- `add(route, callback)` - `callback(parameters, [navigation])` is called when the user navigates to a path that matches the express-style `route` string
+- `go(path)` and `replace(path)` - navigate to a path, adding a history entry or replacing the current one
+- `evaluateCurrent(defaultPath)` - call the callback of the route that matches the current path, or navigate to `defaultPath` if there is no current path
+- `location.get()` - returns the current path
+- `on('not found', (path, querystringParameters) => {})` - emitted when no route matches
+
+The second argument to the route callback is optional.  A router that passes it calls the route callback *before* the URL changes, with an object that has these properties:
+
+- `navigationType`: `'push'`, `'replace'`, or `'traverse'`
+- `committed`: a promise that resolves once the URL has changed.  It never resolves if the navigation is cancelled.
+- `cancel()`: stops the navigation, leaving the URL and the history as they were.  Must be called before the route callback returns.
+- `retry()`: makes the same navigation again
+
+When a router does not pass that object, the abstract-state-router has no way to stop a navigation that `canLeaveState` blocks, so it puts the old URL back with `replace`.  This overwrites a history entry.  [hash-brown-router](https://github.com/TehShrike/hash-brown-router/) works this way.
+
 # HTML5/pushState routing
 
-pushState routing is technically supported.  To use it, pass in an options object with a `router` hash-brown-router constructed with a [sausage-router](https://github.com/TehShrike/sausage-router), and then set the `pathPrefix` option to an empty string.
+The old way to get full route ownership.  To use it, pass in an options object with a `router` [hash-brown-router](https://github.com/TehShrike/hash-brown-router/) constructed with a [sausage-router](https://github.com/TehShrike/sausage-router), and then set the `pathPrefix` option to an empty string.
 
 ```js
 import makeStateRouter from 'abstract-state-router'

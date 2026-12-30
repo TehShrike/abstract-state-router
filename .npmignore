@@ -2,7 +2,6 @@ stats.html
 *.md
 *.js
 test
-test-browser
 lib
 .travis.yml
 

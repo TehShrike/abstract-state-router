@@ -1,13 +1,12 @@
 import assert from 'node:assert'
-import hashRouterFactory from 'hash-brown-router'
-import hashLocationMockFactory from 'hash-brown-router/hash-location-mock.js'
+import makeNavigationRouter from '../../lib/navigation-router.js'
 import stateRouterFactory from '../../index.js'
-import defaultRouterOptions from '../../default-router-options.js'
+import makeFakeWindow from './fake-window.js'
 import mockRenderFn from './renderer-mock.js'
 
 export default function getTestState(t, renderFn, options) {
-	const location = hashLocationMockFactory()
-	const hashRouter = hashRouterFactory(defaultRouterOptions, location)
+	const window = makeFakeWindow()
+	const hashRouter = makeNavigationRouter({ window })
 	const stateRouter = stateRouterFactory(renderFn || mockRenderFn, `body`, { router: hashRouter,
 		throwOnError: false, ...options })
 
@@ -22,6 +21,7 @@ export default function getTestState(t, renderFn, options) {
 	return {
 		hashRouter,
 		stateRouter,
-		location,
+		location: hashRouter.location,
+		window,
 	}
 }

@@ -4,13 +4,12 @@ import CurrentState from './lib/current-state.js'
 import stateChangeLogic from './lib/state-change-logic.js'
 import parse from './lib/state-string-parser.js'
 import StateTransitionManager from './lib/state-transition-manager.js'
-import defaultRouterOptions from './default-router-options.js'
+import makeNavigationRouter from './lib/navigation-router.js'
 
 import series from './lib/promise-map-series.js'
 
 import denodeify from 'then-denodeify'
 import EventEmitter from 'eventemitter3'
-import newHashBrownRouter from 'hash-brown-router'
 import combine from 'combine-arrays'
 import buildPath from 'page-path-builder'
 import nextTick from 'iso-next-tick'
@@ -37,7 +36,7 @@ export default function StateProvider(makeRenderer, rootElement, stateRouterOpti
 		...stateRouterOptions,
 	}
 
-	const router = stateRouterOptions.router || newHashBrownRouter(defaultRouterOptions)
+	const router = stateRouterOptions.router || makeNavigationRouter()
 
 	router.on(`not found`, (route, parameters) => {
 		stateProviderEmitter.emit(`routeNotFound`, route, parameters)
@@ -138,7 +137,9 @@ export default function StateProvider(makeRenderer, rootElement, stateRouterOpti
 		return create.length === 0 && destroy.length === 0
 	}
 
-	function allowStateChangeOrRevert(newStateName, newParameters) {
+	let ongoingDefaultChildRedirectStateName = null
+
+	function allowStateChangeOrRevert(newStateName, newParameters, routerNavigation = {}) {
 		const lastState = lastCompletelyLoadedState.get()
 		if (lastState.name && statesAreEquivalent(lastState, lastStateStartedActivating.get())) {
 			const { destroy } = stateChangeLogic(
@@ -151,12 +152,22 @@ export default function StateProvider(makeRenderer, rootElement, stateRouterOpti
 				}),
 			)
 
+			const retry = () => {
+				if (typeof routerNavigation.retry === 'function') {
+					routerNavigation.retry()
+				} else {
+					stateProviderEmitter.go(newStateName, newParameters)
+				}
+			}
+
 			const canLeaveStates = destroy.every(stateName => {
 				const state = prototypalStateHolder.get(stateName)
 				if (state.canLeaveState && typeof state.canLeaveState === 'function') {
 					const stateChangeAllowed = state.canLeaveState(activeDomApis[stateName], {
 						name: newStateName,
 						parameters: newParameters,
+						navigationType: routerNavigation.navigationType,
+						retry,
 					})
 					if (!stateChangeAllowed) {
 						stateProviderEmitter.emit('stateChangePrevented', {
@@ -173,33 +184,54 @@ export default function StateProvider(makeRenderer, rootElement, stateRouterOpti
 			})
 
 			if (!canLeaveStates) {
-				stateProviderEmitter.go(lastState.name, lastState.parameters, { replace: true })
+				if (typeof routerNavigation.cancel === 'function') {
+					routerNavigation.cancel()
+				} else {
+					stateProviderEmitter.go(lastState.name, lastState.parameters, { replace: true })
+				}
 			}
 			return canLeaveStates
 		}
 		return true
 	}
 
-	function onRouteChange(state, parameters) {
+	function afterUrlChanges(routerNavigation, fn) {
+		if (routerNavigation && routerNavigation.committed) {
+			routerNavigation.committed.then(() => {
+				try {
+					fn()
+				} catch (err) {
+					handleError(`stateError`, err)
+				}
+			})
+		} else {
+			fn()
+		}
+	}
+
+	function onRouteChange(state, parameters, routerNavigation) {
 		try {
 			const finalDestinationStateName = prototypalStateHolder.applyDefaultChildStates(state.name)
 
-			if (finalDestinationStateName === state.name && allowStateChangeOrRevert(state.name, parameters)) {
-				emitEventAndAttemptStateChange(finalDestinationStateName, parameters)
-			} else if (finalDestinationStateName !== state.name) {
-				// There are default child states that need to be applied
+			const alreadyAllowed = ongoingDefaultChildRedirectStateName === state.name
+			ongoingDefaultChildRedirectStateName = null
 
-				const theRouteWeNeedToEndUpAt = makePath(finalDestinationStateName, parameters)
-				const currentRoute = router.location.get()
+			if (!alreadyAllowed && !allowStateChangeOrRevert(finalDestinationStateName, parameters, routerNavigation)) {
+				return
+			}
 
-				if (theRouteWeNeedToEndUpAt !== currentRoute) {
+			afterUrlChanges(routerNavigation, () => {
+				const urlNeedsDefaultChildRoute = finalDestinationStateName !== state.name
+					&& makePath(finalDestinationStateName, parameters) !== router.location.get()
+
+				if (urlNeedsDefaultChildRoute) {
 					// change the url to match the full default child state route
+					ongoingDefaultChildRedirectStateName = finalDestinationStateName
 					stateProviderEmitter.go(finalDestinationStateName, parameters, { replace: true })
-				} else if (allowStateChangeOrRevert(finalDestinationStateName, parameters)) {
-					// the child state has the same route as the current one, just start navigating there
+				} else {
 					emitEventAndAttemptStateChange(finalDestinationStateName, parameters)
 				}
-			}
+			})
 		} catch (err) {
 			handleError(`stateError`, err)
 		}
@@ -221,7 +253,7 @@ export default function StateProvider(makeRenderer, rootElement, stateRouterOpti
 
 		const route = prototypalStateHolder.buildFullStateRoute(state.name)
 
-		router.add(route, parameters => onRouteChange(state, parameters))
+		router.add(route, (parameters, routerNavigation) => onRouteChange(state, parameters, routerNavigation))
 	}
 
 	function computeDefaultParams(defaultParams, parameters) {
@@ -248,9 +280,7 @@ export default function StateProvider(makeRenderer, rootElement, stateRouterOpti
 		function ifNotCancelled(fn) {
 			return (...args) => {
 				if (transition.cancelled) {
-					const err = new Error(`The transition to ${newStateName} was cancelled`)
-					err.wasCancelledBySomeoneElse = true
-					throw err
+					throw new Error(`The transition to ${newStateName} was cancelled`)
 				} else {
 					return fn(...args)
 				}
@@ -323,12 +353,15 @@ export default function StateProvider(makeRenderer, rootElement, stateRouterOpti
 				handleError(`stateError`, e)
 			}
 		} catch (err) {
-			if (transition.cancelled && err.wasCancelledBySomeoneElse) {
-				// Silently handle cancellations by others
-			} else if (err.redirectTo) {
+			if (transition.cancelled) {
+				// The user has moved on, so nothing that this transition throws matters
+			} else if (err && err.redirectTo) {
 				stateProviderEmitter.emit(`stateChangeCancelled`, err)
 				await stateProviderEmitter.go(err.redirectTo.name, err.redirectTo.params, { replace: true })
 			} else {
+				transition.cancellable = false
+				const { name, parameters } = lastCompletelyLoadedState.get()
+				lastStateStartedActivating.set(name, parameters)
 				handleError(`stateChangeError`, err)
 			}
 		}
